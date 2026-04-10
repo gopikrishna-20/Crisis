@@ -1,0 +1,66 @@
+cluster_id,report_text,lat,lon,timestamp
+train_accident_central,Train derailment near Central Station, several injured,13.0827,80.2707,2026-04-07T10:00:00
+train_accident_central,Train accident reported at Central Station,13.0828,80.2708,2026-04-07T10:02:00
+train_accident_central,Railway mishap near Central Station area,13.0829,80.2709,2026-04-07T10:04:00
+train_accident_central,Train coaches derailed near Central,13.0830,80.2710,2026-04-07T10:06:00
+train_accident_central,Major train accident near Central Station,13.0831,80.2711,2026-04-07T10:08:00
+
+explosion_perambur,Explosion heard in Perambur industrial area,13.1067,80.2456,2026-04-07T10:00:00
+explosion_perambur,Blast reported in Perambur factory,13.1068,80.2457,2026-04-07T10:02:00
+explosion_perambur,Loud explosion in Perambur region,13.1069,80.2458,2026-04-07T10:04:00
+explosion_perambur,Industrial blast near Perambur,13.1070,80.2459,2026-04-07T10:06:00
+explosion_perambur,Explosion incident in Perambur locality,13.1071,80.2460,2026-04-07T10:08:00
+
+bridge_collapse_chromepet,Bridge collapse reported in Chromepet,12.9516,80.1462,2026-04-07T10:00:00
+bridge_collapse_chromepet,Flyover collapsed near Chromepet junction,12.9517,80.1463,2026-04-07T10:02:00
+bridge_collapse_chromepet,Bridge failure in Chromepet area,12.9518,80.1464,2026-04-07T10:04:00
+bridge_collapse_chromepet,Partial collapse of bridge near Chromepet,12.9519,80.1465,2026-04-07T10:06:00
+bridge_collapse_chromepet,Structure collapse reported at Chromepet flyover,12.9520,80.1466,2026-04-07T10:08:00
+
+stampede_marina,Stampede reported at Marina Beach,13.0500,80.2824,2026-04-07T10:00:00
+stampede_marina,Crowd crush near Marina Beach,13.0501,80.2825,2026-04-07T10:02:00
+stampede_marina,People injured in stampede at Marina,13.0502,80.2826,2026-04-07T10:04:00
+stampede_marina,Heavy crowd chaos at Marina Beach,13.0503,80.2827,2026-04-07T10:06:00
+stampede_marina,Stampede situation reported in Marina area,13.0504,80.2828,2026-04-07T10:08:00
+
+power_outage_nungambakkam,Power outage in Nungambakkam area,13.0604,80.2420,2026-04-07T10:00:00
+power_outage_nungambakkam,Electricity failure reported in Nungambakkam,13.0605,80.2421,2026-04-07T10:02:00
+power_outage_nungambakkam,No power supply in Nungambakkam locality,13.0606,80.2422,2026-04-07T10:04:00
+power_outage_nungambakkam,Blackout in Nungambakkam region,13.0607,80.2423,2026-04-07T10:06:00
+power_outage_nungambakkam,Power cut issue reported near Nungambakkam,13.0608,80.2424,2026-04-07T10:08:00
+
+accident_annanagar,Accident near Anna Nagar, 2 injured,13.0850,80.2101,2026-04-07T10:00:00
+accident_annanagar,Bike crash at Anna Nagar signal,13.0851,80.2102,2026-04-07T10:02:00
+accident_annanagar,Car collision near Anna Nagar junction,13.0852,80.2103,2026-04-07T10:04:00
+accident_annanagar,Two vehicles crashed in Anna Nagar area,13.0853,80.2104,2026-04-07T10:06:00
+accident_annanagar,Minor accident reported near Anna Nagar,13.0854,80.2105,2026-04-07T10:08:00
+
+fire_tnagar,Fire in T Nagar market,13.0418,80.2337,2026-04-07T10:00:00
+fire_tnagar,Shop burning in T Nagar,13.0419,80.2338,2026-04-07T10:02:00
+fire_tnagar,Smoke coming from T Nagar stores,13.0420,80.2339,2026-04-07T10:04:00
+fire_tnagar,Fire accident reported at T Nagar bazaar,13.0421,80.2340,2026-04-07T10:06:00
+fire_tnagar,Flames seen in T Nagar commercial area,13.0422,80.2341,2026-04-07T10:08:00
+
+flood_velachery,Flooding reported in Velachery after heavy rain,12.9756,80.2209,2026-04-07T10:00:00
+flood_velachery,Waterlogging in Velachery streets,12.9757,80.2210,2026-04-07T10:02:00
+flood_velachery,Roads submerged in Velachery area,12.9758,80.2211,2026-04-07T10:04:00
+flood_velachery,Heavy rain caused flooding in Velachery,12.9759,80.2212,2026-04-07T10:06:00
+flood_velachery,Severe waterlogging reported in Velachery,12.9760,80.2213,2026-04-07T10:08:00
+
+building_collapse_adyar,Building collapse in Adyar, several injured,13.0067,80.2574,2026-04-07T10:00:00
+building_collapse_adyar,Structure fell down in Adyar region,13.0068,80.2575,2026-04-07T10:02:00
+building_collapse_adyar,Old building collapsed near Adyar signal,13.0069,80.2576,2026-04-07T10:04:00
+building_collapse_adyar,Partial building collapse reported in Adyar,13.0070,80.2577,2026-04-07T10:06:00
+building_collapse_adyar,Debris from collapsed building in Adyar,13.0071,80.2578,2026-04-07T10:08:00
+
+gas_leak_tambaram,Gas leak reported in Tambaram area,12.9249,80.1000,2026-04-07T10:00:00
+gas_leak_tambaram,Smell of gas near Tambaram street,12.9250,80.1001,2026-04-07T10:02:00
+gas_leak_tambaram,Possible gas leakage in Tambaram locality,12.9251,80.1002,2026-04-07T10:04:00
+gas_leak_tambaram,Residents report gas smell in Tambaram,12.9252,80.1003,2026-04-07T10:06:00
+gas_leak_tambaram,Emergency gas leak situation in Tambaram,12.9253,80.1004,2026-04-07T10:08:00
+
+accident_guindy,Accident near Guindy, 1 injured,13.0105,80.2206,2026-04-07T10:00:00
+accident_guindy,Bike skid near Guindy junction,13.0106,80.2207,2026-04-07T10:02:00
+accident_guindy,Vehicle crash reported in Guindy area,13.0107,80.2208,2026-04-07T10:04:00
+accident_guindy,Collision between cars in Guindy,13.0108,80.2209,2026-04-07T10:06:00
+accident_guindy,Minor road accident near Guindy,13.0109,80.2210,2026-04-07T10:08:00
