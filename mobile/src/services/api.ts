@@ -44,6 +44,7 @@ const enrichIncident = (raw: Partial<Incident>): Incident => {
     incident_id: raw.incident_id ?? `INC-${String(Math.floor(Math.random() * 900) + 100)}`,
     primary_type: raw.primary_type ?? "fire",
     confidence,
+    verification_state: raw.verification_state ?? "UNVERIFIED",
     severity,
     modalities,
     fusion_summary:
@@ -85,6 +86,7 @@ export const getIncidents = async (): Promise<Incident[]> => {
       incident_id: item.id,
       primary_type: item.type,
       confidence: item.confidence,
+      verification_state: item.verification_state ?? "UNVERIFIED",
       severity: item.severity?.label,
       modalities: item.modalities,
       lat: item.lat,
@@ -121,6 +123,7 @@ const mapReportResponse = (resData: any): Incident =>
     incident_id: resData.incident_id,
     primary_type: resData.primary_type,
     confidence: resData.confidence,
+    verification_state: resData.verification_state ?? "UNVERIFIED",
     severity: resData.severity?.label,
     modalities: resData.modalities,
     fusion_summary: resData.fusion_summary,

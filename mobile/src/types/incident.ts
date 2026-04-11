@@ -31,10 +31,33 @@ export type IncidentReport = {
   contribution: number;
 };
 
+/** Backend fusion verification (caps LLM severity); see app/services/severity_service.py */
+export type VerificationState =
+  | "UNVERIFIED"
+  | "UNVERIFIED_HIGH_POTENTIAL"
+  | "PARTIALLY_VERIFIED"
+  | "VERIFIED"
+  | "ESCALATED_FOR_HUMAN_REVIEW"
+  | "SUSPICIOUS";
+
+export function verificationStateLabel(state: string): string {
+  const m: Record<string, string> = {
+    UNVERIFIED: "Unverified",
+    UNVERIFIED_HIGH_POTENTIAL: "Unverified · high potential",
+    PARTIALLY_VERIFIED: "Partially verified",
+    VERIFIED: "Verified",
+    ESCALATED_FOR_HUMAN_REVIEW: "Escalated for review",
+    SUSPICIOUS: "Suspicious / conflicting signals",
+  };
+  return m[state] ?? state.replace(/_/g, " ");
+}
+
 export type Incident = {
   incident_id: string | number;
   primary_type: string;
   confidence: number;
+  /** Fusion verification tier from API (drives severity cap server-side) */
+  verification_state: VerificationState | string;
   severity: SeverityLabel;
   modalities: MediaType[];
   fusion_summary: string;

@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppScreenProps } from "../types/navigation";
 import { getIncidents } from "../services/api";
-import { Incident } from "../types/incident";
+import { Incident, verificationStateLabel } from "../types/incident";
 import { ui } from "../theme/styles";
 import SeverityBadge from "../components/SeverityBadge";
 import ConfidenceBar from "../components/ConfidenceBar";
@@ -96,6 +96,13 @@ export default function IncidentDetailScreen({ route }: AppScreenProps<"Incident
         </View>
         <View style={{ marginTop: 12 }}>
           <ConfidenceBar value={incident.confidence} />
+        </View>
+        <View style={{ marginTop: 12, backgroundColor: colors.surface2, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: colors.border }}>
+          <Text style={{ color: colors.textSecondary, fontWeight: "800", marginBottom: 4 }}>Verification</Text>
+          <Text style={{ color: colors.textPrimary, fontWeight: "800" }}>{verificationStateLabel(incident.verification_state)}</Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 16 }}>
+            Trust tier from fusion (with your server, this caps how high automated severity can go).
+          </Text>
         </View>
         <Text style={{ marginTop: 12, marginBottom: 8, fontWeight: "900", color: colors.textPrimary }}>Modalities</Text>
         <ModalityIcons modalities={incident.modalities} />

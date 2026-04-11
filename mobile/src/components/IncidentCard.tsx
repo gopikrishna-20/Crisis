@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import { Incident } from "../types/incident";
+import { Incident, verificationStateLabel } from "../types/incident";
 import { colors } from "../theme/colors";
 import ConfidenceBar from "./ConfidenceBar";
 import SeverityBadge from "./SeverityBadge";
@@ -31,6 +31,9 @@ export default function IncidentCard({ incident, onPress }: { incident: Incident
       <View style={{ marginTop: 10 }}>
         <ConfidenceBar value={incident.confidence} />
       </View>
+      <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: "700", marginTop: 8 }}>
+        {verificationStateLabel(incident.verification_state)}
+      </Text>
 
       <View style={{ marginTop: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
         <Text style={{ color: colors.textSecondary, flex: 1 }} numberOfLines={2}>
