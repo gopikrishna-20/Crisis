@@ -1,0 +1,45 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      ASYNC_INGEST: "true"
+      UPLOAD_DIR: /data/uploads
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      - redis
+
+  worker:
+    build: .
+    command: >
+      celery -A app.celery_app worker
+      -Q high_priority_queue,medium_priority_queue,low_priority_queue
+      --loglevel=info
+      --concurrency=2
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      ASYNC_INGEST: "true"
+      UPLOAD_DIR: /data/uploads
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      - redis
+
+volumes:
+  uploads:

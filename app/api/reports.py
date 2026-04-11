@@ -3,71 +3,46 @@ from __future__ import annotations
 from datetime import datetime
 import os
 import tempfile
+from pathlib import Path
+from typing import Any, Union
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 
+from app.core.settings import get_settings
+from app.queue.priority import stage1_metadata_hints, stage1_queue_for_modality
+from app.schemas.async_jobs import AsyncReportAccepted
 from app.schemas.report import SeverityOut, TextReportIn, TextReportOut, VideoReportOut, VoiceReportOut
 from app.services.dedup import DedupService
+from app.services.ingest_pipeline import run_ingest_common
 from app.services.nlp import NLPService
 from app.services.severity import SeverityService
 from app.services.video import VideoService
 from app.services.voice import WhisperVoiceService
 from app.services.vision import CLIPVisionService
-from app.storage.models import IncidentRecord, ReportRecord
-from app.storage.repository import InMemoryRepository
+from app.storage.redis_state import RedisJobStore
+from app.tasks import analyze_and_fuse_report
+
 
 def build_router(
-    repo: InMemoryRepository,
+    repo: Any,
     nlp: NLPService,
     dedup: DedupService,
     severity: SeverityService,
     vision: CLIPVisionService,
     voice: WhisperVoiceService,
     video: VideoService,
+    redis_url: str | None = None,
+    async_ingest: bool = False,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/reports", tags=["reports"])
+    settings = get_settings()
+    upload_dir = str(settings["upload_dir"])
+    job_store = RedisJobStore(redis_url) if redis_url and async_ingest else None
 
-    def _build_incident_embeddings() -> dict[int, list[float] | None]:
-        incident_embeddings: dict[int, list[float] | None] = {}
-        for existing_incident in repo.list_incidents():
-            report_embeddings = [
-                r.embedding
-                for r in repo.list_reports_for_incident(existing_incident.id)
-                if r.embedding is not None and len(r.embedding) > 0
-            ]
-            if report_embeddings:
-                dim = len(report_embeddings[0])
-                mean = [0.0] * dim
-                for vec in report_embeddings:
-                    for i, value in enumerate(vec):
-                        mean[i] += value
-                count = float(len(report_embeddings))
-                mean = [v / count for v in mean]
-                norm = sum(v * v for v in mean) ** 0.5
-                incident_embeddings[existing_incident.id] = [v / norm for v in mean] if norm > 0 else None
-            else:
-                incident_embeddings[existing_incident.id] = None
-        return incident_embeddings
+    def _ensure_upload_dir() -> None:
+        Path(upload_dir).mkdir(parents=True, exist_ok=True)
 
-    def _build_incident_contexts() -> dict[int, dict]:
-        contexts: dict[int, dict] = {}
-        for incident in repo.list_incidents():
-            reports = sorted(repo.list_reports_for_incident(incident.id), key=lambda r: r.timestamp)
-            sources = sorted({r.source for r in reports})
-            visual_labels: list[str] = []
-            for report in reports:
-                visual_labels.extend(report.visual_labels)
-            latest_by_source = {}
-            for report in reports:
-                latest_by_source[report.source] = report
-            contexts[incident.id] = {
-                "sources": sources,
-                "visual_labels": visual_labels,
-                "latest_by_source": latest_by_source,
-            }
-        return contexts
-
-    def _ingest_common(
+    def _ingest_sync(
         report_text: str,
         lat: float,
         lon: float,
@@ -77,211 +52,46 @@ def build_router(
         source: str = "text",
         visual_labels: list[tuple[str, float]] | None = None,
     ) -> TextReportOut:
-        normalized = nlp.normalize_text(report_text)
-        type_signals = nlp.detect_type_signals(normalized)
-        incident_type = forced_primary_type or type_signals.primary_type
-        secondary_signals = (
-            forced_secondary_signals if forced_secondary_signals is not None else type_signals.secondary_signals
-        )
-        affected_count = nlp.extract_affected_count(normalized)
-        embedding = nlp.generate_embedding(normalized)
-        incident_embeddings = _build_incident_embeddings()
-        incident_contexts = _build_incident_contexts()
-
-        decision = dedup.find_match(
+        return run_ingest_common(
+            repo,
+            nlp,
+            dedup,
+            severity,
             report_text=report_text,
-            incident_type=incident_type,
-            secondary_signals=secondary_signals,
-            embedding=embedding,
             lat=lat,
             lon=lon,
             timestamp=timestamp,
-            incidents=repo.list_incidents(),
-            incident_embeddings=incident_embeddings,
-            incoming_source=source,
-            incoming_visual_labels=visual_labels,
-            incident_contexts=incident_contexts,
-        )
-        for trace_item in decision.trace or []:
-            repo.add_dedup_trace(trace_item)
-
-        report_id = repo.new_report_id()
-        if decision.action == "merged" and decision.incident is not None:
-            incident = decision.incident
-            repo.recompute_incident_centroid(
-                incident=incident,
-                report=ReportRecord(
-                    id=report_id,
-                    raw_text=report_text,
-                    normalized_text=normalized,
-                    incident_type=incident_type,
-                    primary_type=incident_type,
-                    affected_count=affected_count,
-                    lat=lat,
-                    lon=lon,
-                    timestamp=timestamp,
-                    incident_id=incident.id,
-                    source=source,
-                    visual_labels=[f"{name}:{score:.3f}" for name, score in (visual_labels or [])],
-                    secondary_signals=secondary_signals,
-                    embedding=embedding,
-                ),
-            )
-            incident.report_ids.append(report_id)
-            incident.modalities = sorted(list(set(incident.modalities + [source])))
-            incident.secondary_signals = list(dict.fromkeys(incident.secondary_signals + secondary_signals))
-            incident.affected_count += affected_count
-            if incident.type == incident_type:
-                incident.type_match_count += 1
-            incident.semantic_similarity_sum += decision.similarity
-            incident.semantic_similarity_count += 1
-            repo.update_incident_timestamps(incident, timestamp)
-            repo.update_incident(incident)
-        else:
-            incident = IncidentRecord(
-                id=repo.new_incident_id(),
-                type=incident_type,
-                lat=lat,
-                lon=lon,
-                report_ids=[report_id],
-                modalities=[source],
-                first_seen=timestamp,
-                last_seen=timestamp,
-                secondary_signals=secondary_signals,
-                affected_count=affected_count,
-                type_match_count=1,
-                semantic_similarity_sum=1.0,
-                semantic_similarity_count=1,
-            )
-            repo.add_incident(incident)
-
-        report = ReportRecord(
-            id=report_id,
-            raw_text=report_text,
-            normalized_text=normalized,
-            incident_type=incident_type,
-            primary_type=incident_type,
-            affected_count=affected_count,
-            lat=lat,
-            lon=lon,
-            timestamp=timestamp,
-            incident_id=incident.id,
+            forced_primary_type=forced_primary_type,
+            forced_secondary_signals=forced_secondary_signals,
             source=source,
-            visual_labels=[f"{name}:{score:.3f}" for name, score in (visual_labels or [])],
-            secondary_signals=secondary_signals,
-            embedding=embedding,
-        )
-        repo.add_report(report)
-
-        incident.modalities = sorted(list(set(incident.modalities + [source])))
-
-        score, label = severity.compute(
-            incident_type=incident.type,
-            affected_count=incident.affected_count,
-            report_count=len(incident.report_ids),
-        )
-        report_count = len(incident.report_ids)
-        type_consistency = incident.type_match_count / report_count if report_count > 0 else 0.0
-        avg_similarity = (
-            incident.semantic_similarity_sum / incident.semantic_similarity_count
-            if incident.semantic_similarity_count > 0
-            else 0.0
-        )
-        old_confidence = incident.confidence
-
-        base_confidence = min(1.0, report_count * 0.2)
-        modality_count = len(incident.modalities)
-        modality_bonus = 0.0
-        if modality_count == 2:
-            modality_bonus = 0.2
-        elif modality_count >= 3:
-            modality_bonus = 0.3
-        computed_confidence = base_confidence + modality_bonus + (avg_similarity * 0.3)
-        if report_count == 1:
-            computed_confidence = min(computed_confidence, 0.6)
-
-        consistent_reports = report_count >= 3 and type_consistency >= 0.8 and avg_similarity >= 0.5
-        if not consistent_reports:
-            computed_confidence = min(computed_confidence, 0.95)
-        else:
-            computed_confidence = min(computed_confidence, 1.0)
-
-        if decision.action == "merged":
-            incident.confidence = max(old_confidence, computed_confidence)
-        else:
-            incident.confidence = computed_confidence
-        if incident.confidence > 1.0:
-            incident.confidence = 1.0
-
-        selected_trace = None
-        for trace_item in reversed(decision.trace or []):
-            if trace_item.get("candidate_incident_id") == incident.id:
-                selected_trace = trace_item
-                break
-
-        merge_explanation = decision.explanation
-        if decision.action == "merged":
-            context = incident_contexts.get(incident.id, {})
-            latest = context.get("latest_by_source", {})
-            voice_note = ""
-            image_note = ""
-            text_note = ""
-            if "voice" in incident.modalities:
-                voice_raw = latest.get("voice").raw_text if latest.get("voice") else report_text if source == "voice" else ""
-                voice_note = f"voice reported: {voice_raw[:80]}"
-            if "image" in incident.modalities:
-                image_labels = []
-                if source == "image":
-                    image_labels = [name for name, _score in (visual_labels or [])]
-                elif latest.get("image"):
-                    image_labels = [item.split(":")[0] for item in latest.get("image").visual_labels]
-                if image_labels:
-                    image_note = f"image detected: {image_labels[0]}"
-            if "text" in incident.modalities:
-                text_raw = latest.get("text").normalized_text if latest.get("text") else normalized if source == "text" else ""
-                text_note = f"text reported: {text_raw[:80]}"
-
-            modality_bits = ", ".join([part for part in [voice_note, image_note, text_note] if part])
-            distance = selected_trace["distance_meters"] if selected_trace else 0.0
-            time_diff = selected_trace["time_difference_minutes"] if selected_trace else 0.0
-            similarity = selected_trace["semantic_similarity"] if selected_trace else round(decision.similarity, 4)
-            type_reasoning = "primary type match"
-            if secondary_signals and incident.type in secondary_signals:
-                type_reasoning = "secondary signal overlap"
-            if modality_bits:
-                merge_explanation = (
-                    f"Merged into incident {incident.id}: {modality_bits}. "
-                    f"Type reasoning: {type_reasoning}. "
-                    f"Distance {distance}m, time difference {time_diff}min, semantic similarity {similarity}."
-                )
-
-        if len(incident.modalities) > 1:
-            mods = incident.modalities
-            modality_phrase = ", ".join(mods[:-1]) + f", and {mods[-1]}"
-        else:
-            modality_phrase = incident.modalities[0] if incident.modalities else source
-        fusion_summary = (
-            f"{incident.type.replace('_', ' ').title()} incident confirmed by "
-            f"{modality_phrase} reports in the same area."
-        )
-        repo.apply_incident_severity(incident, score=score, label=label)
-
-        return TextReportOut(
-            normalized_report=normalized,
-            incident_id=incident.id,
-            merge_decision=decision.action,
-            merge_explanation=merge_explanation,
-            primary_type=incident_type,
-            secondary_signals=secondary_signals,
-            modalities=incident.modalities,
-            fusion_summary=fusion_summary,
-            confidence=incident.confidence,
-            severity=SeverityOut(score=score, label=label),
+            visual_labels=visual_labels,
+            reserved_report_id=None,
         )
 
-    @router.post("/text", response_model=TextReportOut)
-    def ingest_text_report(payload: TextReportIn) -> TextReportOut:
-        return _ingest_common(
+    @router.post("/text", response_model=None)
+    def ingest_text_report(payload: TextReportIn, response: Response) -> Union[TextReportOut, AsyncReportAccepted]:
+        if async_ingest and job_store:
+            report_id = repo.new_report_id()
+            queue = stage1_queue_for_modality("text")
+            stage1 = stage1_metadata_hints("text", {"text_length": len(payload.report_text)})
+            pending = {
+                "modality": "text",
+                "report_text": payload.report_text,
+                "lat": payload.lat,
+                "lon": payload.lon,
+                "timestamp": payload.timestamp.isoformat(),
+                "initial_queue": queue,
+                "stage1": stage1,
+            }
+            job_store.save_pending(report_id, pending)
+            async_result = analyze_and_fuse_report.apply_async(args=[report_id], kwargs={}, queue=queue)
+            job_store.save_task_meta(
+                async_result.id,
+                {"status": "PENDING", "report_id": report_id, "partial": {"stage1": stage1}, "final": None, "incident_id": None},
+            )
+            response.status_code = 202
+            return AsyncReportAccepted(report_id=report_id, task_id=async_result.id)
+        return _ingest_sync(
             report_text=payload.report_text,
             lat=payload.lat,
             lon=payload.lon,
@@ -289,13 +99,14 @@ def build_router(
             source="text",
         )
 
-    @router.post("/image", response_model=TextReportOut)
+    @router.post("/image", response_model=None)
     async def ingest_image_report(
+        response: Response,
         image: UploadFile = File(...),
         lat: float = Form(...),
         lon: float = Form(...),
         timestamp: str = Form(...),
-    ) -> TextReportOut:
+    ) -> Union[TextReportOut, AsyncReportAccepted]:
         try:
             parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
         except ValueError as exc:
@@ -305,10 +116,36 @@ def build_router(
         if not image_bytes:
             raise HTTPException(status_code=400, detail="empty image")
 
+        if async_ingest and job_store:
+            report_id = repo.new_report_id()
+            _ensure_upload_dir()
+            ext = os.path.splitext(image.filename or "img.jpg")[1] or ".jpg"
+            path = str(Path(upload_dir) / f"{report_id}{ext}")
+            Path(path).write_bytes(image_bytes)
+            queue = stage1_queue_for_modality("image")
+            stage1 = stage1_metadata_hints("image", {"file_size_bytes": len(image_bytes)})
+            pending = {
+                "modality": "image",
+                "lat": lat,
+                "lon": lon,
+                "timestamp": parsed_timestamp.isoformat(),
+                "file_path": path,
+                "file_size_bytes": len(image_bytes),
+                "initial_queue": queue,
+                "stage1": stage1,
+            }
+            job_store.save_pending(report_id, pending)
+            async_result = analyze_and_fuse_report.apply_async(args=[report_id], kwargs={}, queue=queue)
+            job_store.save_task_meta(
+                async_result.id,
+                {"status": "PENDING", "report_id": report_id, "partial": {"stage1": stage1}, "final": None, "incident_id": None},
+            )
+            response.status_code = 202
+            return AsyncReportAccepted(report_id=report_id, task_id=async_result.id)
+
         vision_result = vision.analyze_image_bytes(image_bytes)
-        summary = vision_result.summary_text
-        return _ingest_common(
-            report_text=summary,
+        return _ingest_sync(
+            report_text=vision_result.summary_text,
             lat=lat,
             lon=lon,
             timestamp=parsed_timestamp,
@@ -318,13 +155,14 @@ def build_router(
             visual_labels=vision_result.top_labels,
         )
 
-    @router.post("/voice", response_model=VoiceReportOut)
+    @router.post("/voice", response_model=None)
     async def ingest_voice_report(
+        response: Response,
         audio: UploadFile = File(...),
         lat: float = Form(...),
         lon: float = Form(...),
         timestamp: str = Form(...),
-    ) -> VoiceReportOut:
+    ) -> Union[VoiceReportOut, AsyncReportAccepted]:
         try:
             parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
         except ValueError as exc:
@@ -333,6 +171,33 @@ def build_router(
         audio_bytes = await audio.read()
         if not audio_bytes:
             raise HTTPException(status_code=400, detail="empty audio")
+
+        if async_ingest and job_store:
+            report_id = repo.new_report_id()
+            _ensure_upload_dir()
+            suffix = os.path.splitext(audio.filename or "audio.wav")[1] or ".wav"
+            path = str(Path(upload_dir) / f"{report_id}{suffix}")
+            Path(path).write_bytes(audio_bytes)
+            queue = stage1_queue_for_modality("voice")
+            stage1 = stage1_metadata_hints("voice", {"file_size_bytes": len(audio_bytes)})
+            pending = {
+                "modality": "voice",
+                "lat": lat,
+                "lon": lon,
+                "timestamp": parsed_timestamp.isoformat(),
+                "file_path": path,
+                "file_size_bytes": len(audio_bytes),
+                "initial_queue": queue,
+                "stage1": stage1,
+            }
+            job_store.save_pending(report_id, pending)
+            async_result = analyze_and_fuse_report.apply_async(args=[report_id], kwargs={}, queue=queue)
+            job_store.save_task_meta(
+                async_result.id,
+                {"status": "PENDING", "report_id": report_id, "partial": {"stage1": stage1}, "final": None, "incident_id": None},
+            )
+            response.status_code = 202
+            return AsyncReportAccepted(report_id=report_id, task_id=async_result.id)
 
         suffix = os.path.splitext(audio.filename or "audio.wav")[1] or ".wav"
         temp_file = None
@@ -351,7 +216,7 @@ def build_router(
         if not cleaned_transcript:
             raise HTTPException(status_code=400, detail="could not transcribe audio")
 
-        text_result = _ingest_common(
+        text_result = _ingest_sync(
             report_text=cleaned_transcript,
             lat=lat,
             lon=lon,
@@ -360,13 +225,14 @@ def build_router(
         )
         return VoiceReportOut(transcript=cleaned_transcript, **text_result.model_dump())
 
-    @router.post("/video", response_model=VideoReportOut)
+    @router.post("/video", response_model=None)
     async def ingest_video_report(
+        response: Response,
         video_file: UploadFile = File(...),
         lat: float = Form(...),
         lon: float = Form(...),
         timestamp: str = Form(...),
-    ) -> VideoReportOut:
+    ) -> Union[VideoReportOut, AsyncReportAccepted]:
         try:
             parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
         except ValueError as exc:
@@ -375,6 +241,33 @@ def build_router(
         video_bytes = await video_file.read()
         if not video_bytes:
             raise HTTPException(status_code=400, detail="empty video")
+
+        if async_ingest and job_store:
+            report_id = repo.new_report_id()
+            _ensure_upload_dir()
+            suffix = os.path.splitext(video_file.filename or "video.mp4")[1] or ".mp4"
+            path = str(Path(upload_dir) / f"{report_id}{suffix}")
+            Path(path).write_bytes(video_bytes)
+            queue = stage1_queue_for_modality("video")
+            stage1 = stage1_metadata_hints("video", {"file_size_bytes": len(video_bytes)})
+            pending = {
+                "modality": "video",
+                "lat": lat,
+                "lon": lon,
+                "timestamp": parsed_timestamp.isoformat(),
+                "file_path": path,
+                "file_size_bytes": len(video_bytes),
+                "initial_queue": queue,
+                "stage1": stage1,
+            }
+            job_store.save_pending(report_id, pending)
+            async_result = analyze_and_fuse_report.apply_async(args=[report_id], kwargs={}, queue=queue)
+            job_store.save_task_meta(
+                async_result.id,
+                {"status": "PENDING", "report_id": report_id, "partial": {"stage1": stage1}, "final": None, "incident_id": None},
+            )
+            response.status_code = 202
+            return AsyncReportAccepted(report_id=report_id, task_id=async_result.id)
 
         suffix = os.path.splitext(video_file.filename or "video.mp4")[1] or ".mp4"
         temp_file = None
@@ -388,7 +281,7 @@ def build_router(
             if temp_file and os.path.exists(temp_file):
                 os.unlink(temp_file)
 
-        text_result = _ingest_common(
+        text_result = _ingest_sync(
             report_text=video_result.summary,
             lat=lat,
             lon=lon,

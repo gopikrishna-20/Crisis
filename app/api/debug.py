@@ -1,15 +1,50 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException
 
-from app.schemas.incident import IncidentOut
+from app.schemas.incident import IncidentFullDebugOut, IncidentOut
 from app.schemas.report import ReportDebugOut, SeverityOut
 from app.services.dedup import DedupService
 from app.services.nlp import NLPService
-from app.storage.repository import InMemoryRepository
 
-def build_router(repo: InMemoryRepository, nlp: NLPService, dedup: DedupService) -> APIRouter:
+
+def build_router(repo: Any, nlp: NLPService, dedup: DedupService) -> APIRouter:
     router = APIRouter(prefix="/api", tags=["debug"])
+
+    @router.get("/debug/incidents", response_model=list[IncidentFullDebugOut])
+    def list_incidents_full() -> list[IncidentFullDebugOut]:
+        items: list[IncidentFullDebugOut] = []
+        for incident in repo.list_incidents():
+            items.append(
+                IncidentFullDebugOut(
+                    id=incident.id,
+                    type=incident.type,
+                    lat=incident.lat,
+                    lon=incident.lon,
+                    report_ids=incident.report_ids,
+                    modalities=incident.modalities,
+                    first_seen=incident.first_seen,
+                    last_seen=incident.last_seen,
+                    confidence=incident.confidence,
+                    verification_state=incident.verification_state,
+                    severity=SeverityOut(score=incident.severity.score, label=incident.severity.label),
+                    severity_tier=incident.severity_tier,
+                    severity_reason=incident.severity_reason,
+                    severity_source=incident.severity_source,
+                    causal_chain=list(incident.causal_chain or []),
+                    secondary_effects=list(incident.secondary_effects or []),
+                    secondary_signals=list(incident.secondary_signals or []),
+                    affected_count=incident.affected_count,
+                    confidence_history=list(incident.confidence_history or []),
+                    severity_history=list(incident.severity_history or []),
+                    verification_history=list(incident.verification_history or []),
+                    last_fusion_trace=incident.last_fusion_trace,
+                    last_validation_flags=incident.last_validation_flags,
+                )
+            )
+        return items
 
     @router.get("/incidents", response_model=list[IncidentOut])
     def list_incidents() -> list[IncidentOut]:
@@ -26,7 +61,10 @@ def build_router(repo: InMemoryRepository, nlp: NLPService, dedup: DedupService)
                     first_seen=incident.first_seen,
                     last_seen=incident.last_seen,
                     confidence=incident.confidence,
+                    verification_state=incident.verification_state,
                     severity=SeverityOut(score=incident.severity.score, label=incident.severity.label),
+                    severity_tier=incident.severity_tier,
+                    severity_reason=incident.severity_reason,
                 )
             )
         return items

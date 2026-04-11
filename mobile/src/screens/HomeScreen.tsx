@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { Audio } from "expo-av";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppScreenProps } from "../types/navigation";
 import { colors } from "../theme/colors";
 import { ui } from "../theme/styles";
-import { useCurrentLocation } from "../hooks/useCurrentLocation";
+import { useReportLocation } from "../context/DemoLocationContext";
 import { getIncidents, submitTextReport, submitVoiceReport } from "../services/api";
 import IncidentCard from "../components/IncidentCard";
 import { Incident } from "../types/incident";
@@ -26,10 +27,28 @@ export default function HomeScreen({ navigation }: AppScreenProps<"Home">) {
   const [message, setMessage] = useState("");
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
+  const [voiceDurationSec, setVoiceDurationSec] = useState(0);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [incidentsLoading, setIncidentsLoading] = useState(true);
-  const { lat, lon, loading, error } = useCurrentLocation();
+  const {
+    effectiveLat,
+    effectiveLon,
+    gpsLat,
+    gpsLon,
+    gpsLoading,
+    gpsError,
+    demoModeEnabled,
+    setDemoModeEnabled,
+    demoLatStr,
+    demoLonStr,
+    setDemoLatStr,
+    setDemoLonStr,
+    demoCoordsValid,
+    usingManualCoords,
+  } = useReportLocation();
+  const [demoSectionOpen, setDemoSectionOpen] = useState(false);
+  const insets = useSafeAreaInsets();
   const type = useMemo(() => detectType(text || "fire"), [text]);
 
   const refreshIncidents = async () => {
@@ -53,7 +72,7 @@ export default function HomeScreen({ navigation }: AppScreenProps<"Home">) {
     setSubmitState("loading");
     setMessage("Submitting report to fusion engine...");
     try {
-      const response = await submitTextReport({ text: bodyText, lat, lon });
+      const response = await submitTextReport({ text: bodyText, lat: effectiveLat, lon: effectiveLon });
       setSubmitState("success");
       setMessage(`Success. Opened incident ${response.incident.incident_id}.`);
       await refreshIncidents();
@@ -62,6 +81,28 @@ export default function HomeScreen({ navigation }: AppScreenProps<"Home">) {
       setSubmitState("error");
       setMessage(e instanceof Error ? e.message : "Failed to submit report.");
     }
+  };
+
+  useEffect(() => {
+    if (!recording) {
+      setVoiceDurationSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const id = setInterval(() => {
+      setVoiceDurationSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 250);
+    return () => clearInterval(id);
+  }, [recording]);
+
+  const formatDuration = (seconds: number) => {
+    const min = Math.floor(seconds / 60)
+      .toString()
+      .padStart(2, "0");
+    const sec = Math.floor(seconds % 60)
+      .toString()
+      .padStart(2, "0");
+    return `${min}:${sec}`;
   };
 
   const startVoiceRecording = async () => {
@@ -81,8 +122,9 @@ export default function HomeScreen({ navigation }: AppScreenProps<"Home">) {
       await rec.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
       await rec.startAsync();
       setRecording(rec);
+      setVoiceDurationSec(0);
       setSubmitState("idle");
-      setMessage("Recording voice report...");
+      setMessage("Voice recording started.");
     } catch (e) {
       setSubmitState("error");
       setMessage(e instanceof Error ? e.message : "Failed to start recording.");
@@ -99,7 +141,8 @@ export default function HomeScreen({ navigation }: AppScreenProps<"Home">) {
       const uri = recording.getURI();
       setRecording(null);
       if (!uri) throw new Error("No audio captured.");
-      const response = await submitVoiceReport({ uri, lat, lon });
+      setMessage("Voice recording stopped. Submitting...");
+      const response = await submitVoiceReport({ uri, lat: effectiveLat, lon: effectiveLon });
       setSubmitState("success");
       setMessage(`Voice submitted. Incident ${response.incident.incident_id}.`);
       await refreshIncidents();
@@ -113,7 +156,17 @@ export default function HomeScreen({ navigation }: AppScreenProps<"Home">) {
   };
 
   return (
-    <ScrollView contentContainerStyle={[ui.screen, { paddingBottom: 40 }]}>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={[
+        ui.scrollContent,
+        { paddingBottom: Math.max(40, insets.bottom + 28) },
+      ]}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      nestedScrollEnabled
+      showsVerticalScrollIndicator
+    >
       <Text style={ui.heading}>Multimodal Fusion Console</Text>
       <Text style={[ui.subheading, { marginBottom: 14 }]}>
         Submit reports and inspect why the system decides <Text style={{ color: colors.textPrimary, fontWeight: "900" }}>MERGED</Text> vs{" "}
@@ -150,15 +203,25 @@ export default function HomeScreen({ navigation }: AppScreenProps<"Home">) {
         Detected type: <Text style={{ fontWeight: "900", color: colors.textPrimary }}>{type}</Text>
       </Text>
       <Text style={{ marginBottom: 14, color: colors.textSecondary }}>
-        Location: {lat.toFixed(4)}, {lon.toFixed(4)} {loading ? "(loading...)" : ""}
+        Location: {effectiveLat.toFixed(4)}, {effectiveLon.toFixed(4)}
+        {gpsLoading && !usingManualCoords ? " (GPS loading...)" : ""}
+        {usingManualCoords ? " · synthetic demo" : ""}
       </Text>
-      {error ? <Text style={{ color: colors.error, marginBottom: 8 }}>{error}</Text> : null}
+      {gpsError && !usingManualCoords ? <Text style={{ color: colors.error, marginBottom: 8 }}>{gpsError}</Text> : null}
+      {demoModeEnabled && !demoCoordsValid ? (
+        <Text style={{ color: colors.medium, marginBottom: 8, fontWeight: "700" }}>
+          Manual coords invalid — using GPS until lat/lon are valid numbers.
+        </Text>
+      ) : null}
 
       {voiceOpen ? (
         <View style={[ui.card, { borderStyle: "dashed" }]}>
           <Text style={{ color: colors.textPrimary, fontWeight: "900", marginBottom: 6 }}>Voice input</Text>
           <Text style={{ color: colors.textSecondary, marginBottom: 10 }}>
             Record and send real voice audio to backend (`/api/reports/voice`).
+          </Text>
+          <Text style={{ color: colors.textPrimary, fontWeight: "900", marginBottom: 10 }}>
+            {recording ? `Recording: ${formatDuration(voiceDurationSec)}` : "Recording: 00:00"}
           </Text>
           <Pressable
             onPress={() => void (recording ? stopVoiceRecordingAndSubmit() : startVoiceRecording())}
@@ -231,6 +294,82 @@ export default function HomeScreen({ navigation }: AppScreenProps<"Home">) {
           <Text style={{ color: colors.textSecondary }}>Submit a report above to see the fusion engine produce a fused incident.</Text>
         </View>
       )}
+
+      <Pressable
+        onPress={() => setDemoSectionOpen((o) => !o)}
+        style={{
+          marginTop: 20,
+          paddingVertical: 12,
+          paddingHorizontal: 4,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <Text style={{ color: colors.textSecondary, fontWeight: "800", fontSize: 13 }}>
+          {demoSectionOpen ? "▼" : "▸"} Synthetic demo location (optional)
+        </Text>
+        {usingManualCoords ? (
+          <Text style={{ color: colors.uncertain, fontWeight: "800", fontSize: 12 }}>manual ON</Text>
+        ) : null}
+      </Pressable>
+
+      {demoSectionOpen ? (
+        <View style={[ui.card, { borderStyle: "dashed", borderColor: colors.border }]}>
+          <Text style={{ color: colors.textPrimary, fontWeight: "900", marginBottom: 6 }}>Bypass GPS for multi-location tests</Text>
+          <Text style={{ color: colors.textSecondary, marginBottom: 12, fontSize: 13, lineHeight: 18 }}>
+            Turn on and enter lat/lon. Text, voice, and camera submissions use these coordinates until you switch off.
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+            <Text style={{ color: colors.textPrimary, fontWeight: "800" }}>Use manual lat / lon</Text>
+            <Switch
+              value={demoModeEnabled}
+              onValueChange={setDemoModeEnabled}
+              trackColor={{ false: colors.border, true: colors.primaryDark }}
+              thumbColor={demoModeEnabled ? colors.uncertain : colors.textSecondary}
+            />
+          </View>
+          <Text style={{ color: colors.textSecondary, fontSize: 12, marginBottom: 6 }}>Latitude</Text>
+          <TextInput
+            value={demoLatStr}
+            onChangeText={setDemoLatStr}
+            keyboardType="numbers-and-punctuation"
+            placeholder="e.g. 13.0840"
+            placeholderTextColor="#64748b"
+            editable={demoModeEnabled}
+            style={{
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: 10,
+              padding: 12,
+              color: colors.textPrimary,
+              marginBottom: 10,
+              opacity: demoModeEnabled ? 1 : 0.5,
+            }}
+          />
+          <Text style={{ color: colors.textSecondary, fontSize: 12, marginBottom: 6 }}>Longitude</Text>
+          <TextInput
+            value={demoLonStr}
+            onChangeText={setDemoLonStr}
+            keyboardType="numbers-and-punctuation"
+            placeholder="e.g. 80.2170"
+            placeholderTextColor="#64748b"
+            editable={demoModeEnabled}
+            style={{
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: 10,
+              padding: 12,
+              color: colors.textPrimary,
+              marginBottom: 8,
+              opacity: demoModeEnabled ? 1 : 0.5,
+            }}
+          />
+          <Text style={{ color: colors.textSecondary, fontSize: 11, lineHeight: 15 }}>
+            GPS reference (read-only): {gpsLoading ? "…" : `${gpsLat.toFixed(4)}, ${gpsLon.toFixed(4)}`}
+          </Text>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }

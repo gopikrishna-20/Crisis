@@ -9,3 +9,6 @@ pillow
 python-multipart
 openai-whisper
 opencv-python
+celery[redis]>=5.3
+redis>=5.0
+groq>=0.11.0

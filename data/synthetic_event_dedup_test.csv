@@ -1,0 +1,9 @@
+id,type,timestamp,lat,lng,primary_signal,secondary_signals,objects,text
+E1,blast,2026-04-10T10:00:00Z,12.9716,77.5946,explosion,shockwave|debris,building,Huge explosion near downtown building
+E2,fire,2026-04-10T10:02:00Z,12.972,77.5949,flames,smoke|heat,building,"Fire erupted after explosion, spreading quickly"
+E3,smoke,2026-04-10T10:05:00Z,12.9722,77.5951,smoke,visibility_loss,building,Thick smoke covering entire area
+E4,fire,2026-04-10T10:10:00Z,12.9717,77.5947,flames,smoke,vehicle,Car caught fire on nearby road
+E5,smoke,2026-04-10T12:00:00Z,12.98,77.6,smoke,pollution,industrial_area,Factory smoke due to routine output
+E6,fire,2026-04-10T12:01:00Z,12.9716,77.5946,flames,heat,building,Small fire in office kitchen
+E7,fire,2026-04-10T08:00:00Z,12.9716,77.5946,flames,smoke,building,Fire reported in building earlier in the day
+E8,smoke,2026-04-10T15:00:00Z,12.9717,77.5947,smoke,,building,Smoke seen in same area hours later

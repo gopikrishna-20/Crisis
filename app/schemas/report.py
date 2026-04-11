@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -18,6 +18,28 @@ class SeverityOut(BaseModel):
     label: str
 
 
+class ScoreBreakdownOut(BaseModel):
+    semantic: float = 0.0
+    spatial: float = 0.0
+    temporal: float = 0.0
+    agreement: float = 0.0
+    causal: float = 0.0
+    final: float = 0.0
+
+
+class FusionTraceOut(BaseModel):
+    semantic_similarity: float = 0.0
+    distance: float = 0.0
+    time_diff: float = 0.0
+    decision: str = ""
+
+
+class ValidationFlagsOut(BaseModel):
+    is_conflicting: bool = False
+    is_duplicate: bool = False
+    is_low_evidence: bool = False
+
+
 class TextReportOut(BaseModel):
     normalized_report: str
     incident_id: int
@@ -28,7 +50,19 @@ class TextReportOut(BaseModel):
     modalities: list[str] = Field(default_factory=list)
     fusion_summary: str
     confidence: float
+    verification_state: str = "UNVERIFIED"
+    score_breakdown: ScoreBreakdownOut = Field(default_factory=ScoreBreakdownOut)
     severity: SeverityOut
+    severity_tier: str | None = None
+    severity_reason: str | None = None
+    severity_source: str | None = None
+    fusion_trace: FusionTraceOut | None = None
+    processing_stage: Literal["ingested", "stage1", "stage2", "final"] = "final"
+    validation_flags: ValidationFlagsOut | None = None
+    processing_time_ms: float | None = None
+    timing_preprocessing_ms: float | None = None
+    timing_fusion_ms: float | None = None
+    timing_ingestion_ms: float | None = None
 
 
 class VoiceReportOut(TextReportOut):

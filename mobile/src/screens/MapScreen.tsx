@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Switch, Text, View } from "react-native";
 import MapView, { Marker, Region } from "react-native-maps";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { IncidentHeatmapLayers } from "../components/IncidentHeatmapLayers";
 import { AppScreenProps } from "../types/navigation";
 import { getIncidents } from "../services/api";
 import { Incident } from "../types/incident";
@@ -15,6 +17,7 @@ const severityColor = (sev: Incident["severity"]) => {
 export default function MapScreen({ navigation }: AppScreenProps<"Map">) {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showHeatmap, setShowHeatmap] = useState(true);
   const [region, setRegion] = useState<Region>({
     latitude: 13.084,
     longitude: 80.217,
@@ -60,21 +63,77 @@ export default function MapScreen({ navigation }: AppScreenProps<"Map">) {
   }
 
   return (
-    <MapView style={{ flex: 1 }} initialRegion={region} onRegionChangeComplete={setRegion}>
-      {showCluster ? (
-        <Marker coordinate={clusterCenter} title={`${incidents.length} incidents`} description="Zoom in to split clustered incidents" pinColor={colors.primaryDark} />
-      ) : (
-        incidents.map((incident) => (
+    <View style={{ flex: 1 }}>
+      <MapView style={StyleSheet.absoluteFillObject} initialRegion={region} onRegionChangeComplete={setRegion}>
+        {showHeatmap ? <IncidentHeatmapLayers incidents={incidents} /> : null}
+        {showCluster && !showHeatmap ? (
           <Marker
-            key={String(incident.incident_id)}
-            coordinate={{ latitude: incident.lat, longitude: incident.lng }}
-            pinColor={severityColor(incident.severity)}
-            title={`${incident.primary_type.toUpperCase()} • ${incident.severity}`}
-            description={incident.fusion_summary}
-            onCalloutPress={() => navigation.navigate("IncidentDetail", { incidentId: String(incident.incident_id) })}
+            coordinate={clusterCenter}
+            title={`${incidents.length} incidents`}
+            description="Zoom in to split clustered incidents"
+            pinColor={colors.primaryDark}
           />
-        ))
-      )}
-    </MapView>
+        ) : null}
+        {!showCluster
+          ? incidents.map((incident) => (
+              <Marker
+                key={String(incident.incident_id)}
+                coordinate={{ latitude: incident.lat, longitude: incident.lng }}
+                pinColor={severityColor(incident.severity)}
+                title={`${incident.primary_type.toUpperCase()} • ${incident.severity}`}
+                description={incident.fusion_summary}
+                onCalloutPress={() => navigation.navigate("IncidentDetail", { incidentId: String(incident.incident_id) })}
+              />
+            ))
+          : null}
+      </MapView>
+
+      <SafeAreaView edges={["top"]} style={styles.overlay} pointerEvents="box-none">
+        <View style={styles.heatToggle}>
+          <Text style={styles.heatLabel}>Proximity heat</Text>
+          <Switch
+            value={showHeatmap}
+            onValueChange={setShowHeatmap}
+            trackColor={{ false: colors.border, true: colors.primaryDark }}
+            thumbColor={showHeatmap ? colors.high : colors.textSecondary}
+          />
+        </View>
+        <Text style={styles.hint}>Brighter overlap = more incident density nearby. Size reflects reports & confidence.</Text>
+      </SafeAreaView>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  overlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 14,
+    pointerEvents: "box-none",
+  },
+  heatToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "rgba(16, 24, 38, 0.92)",
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  heatLabel: {
+    color: colors.textPrimary,
+    fontWeight: "800",
+    fontSize: 15,
+  },
+  hint: {
+    marginTop: 8,
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 16,
+    paddingHorizontal: 4,
+  },
+});

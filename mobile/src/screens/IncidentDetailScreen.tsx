@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppScreenProps } from "../types/navigation";
 import { getIncidents } from "../services/api";
 import { Incident } from "../types/incident";
@@ -37,6 +38,7 @@ const Expand = ({
 );
 
 export default function IncidentDetailScreen({ route }: AppScreenProps<"IncidentDetail">) {
+  const insets = useSafeAreaInsets();
   const [incident, setIncident] = useState<Incident | null>(null);
   const [loading, setLoading] = useState(true);
   const [openReports, setOpenReports] = useState(true);
@@ -75,7 +77,14 @@ export default function IncidentDetailScreen({ route }: AppScreenProps<"Incident
   }
 
   return (
-    <ScrollView contentContainerStyle={ui.screen}>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={[ui.scrollContent, { paddingBottom: Math.max(32, insets.bottom + 24) }]}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      nestedScrollEnabled
+      showsVerticalScrollIndicator
+    >
       <View style={ui.card}>
         <Text style={ui.heading} numberOfLines={1}>
           {incident.primary_type}

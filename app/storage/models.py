@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 
 @dataclass
 class SeverityRecord:
     score: float
     label: str
+    severity_score: float = 0.0
+    severity_label: str = "LOW"
 
 
 @dataclass
@@ -27,7 +29,18 @@ class IncidentRecord:
     type_match_count: int = 0
     semantic_similarity_sum: float = 0.0
     semantic_similarity_count: int = 0
+    causal_chain: List[str] = field(default_factory=list)
+    secondary_effects: List[str] = field(default_factory=list)
+    verification_state: str = "UNVERIFIED"
     severity: SeverityRecord = field(default_factory=lambda: SeverityRecord(score=0.0, label="LOW"))
+    severity_tier: str | None = None
+    severity_reason: str | None = None
+    severity_source: str | None = None
+    confidence_history: List[float] = field(default_factory=list)
+    severity_history: List[str] = field(default_factory=list)
+    verification_history: List[str] = field(default_factory=list)
+    last_fusion_trace: Optional[Dict[str, Any]] = None
+    last_validation_flags: Optional[Dict[str, bool]] = None
 
 
 @dataclass

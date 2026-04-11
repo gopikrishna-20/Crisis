@@ -4,6 +4,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from app.config.dedup import EVENT_CONFIG
 from app.storage.models import IncidentRecord, ReportRecord, SeverityRecord
 
 
@@ -64,8 +65,18 @@ class InMemoryRepository:
             incident.lon = report.lon
             return incident
 
-        incident.lat = ((incident.lat * report_count_before) + report.lat) / (report_count_before + 1)
-        incident.lon = ((incident.lon * report_count_before) + report.lon) / (report_count_before + 1)
+        event_cfg = EVENT_CONFIG.get(incident.type, EVENT_CONFIG["other"])
+        impact_type = str(event_cfg.get("impact_type", "localized"))
+        impact_weights = {
+            "localized": 3.0,
+            "propagating": 2.0,
+            "area_effect": 1.0,
+        }
+        new_weight = impact_weights.get(impact_type, 2.0)
+        existing_weight = float(report_count_before)
+
+        incident.lat = ((incident.lat * existing_weight) + (report.lat * new_weight)) / (existing_weight + new_weight)
+        incident.lon = ((incident.lon * existing_weight) + (report.lon * new_weight)) / (existing_weight + new_weight)
         return incident
 
     @staticmethod
@@ -82,8 +93,19 @@ class InMemoryRepository:
         return data
 
     @staticmethod
-    def apply_incident_severity(incident: IncidentRecord, score: float, label: str) -> IncidentRecord:
-        incident.severity = SeverityRecord(score=score, label=label)
+    def apply_incident_severity(
+        incident: IncidentRecord,
+        score: float,
+        label: str,
+        severity_score: float | None = None,
+        severity_label: str | None = None,
+    ) -> IncidentRecord:
+        incident.severity = SeverityRecord(
+            score=score,
+            label=label,
+            severity_score=score if severity_score is None else severity_score,
+            severity_label=label if severity_label is None else severity_label,
+        )
         return incident
 
     @staticmethod
