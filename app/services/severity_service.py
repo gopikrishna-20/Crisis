@@ -21,7 +21,7 @@ _VERIFICATION_TO_MAX: dict[str, str] = {
     "PARTIALLY_VERIFIED": "HIGH",
     "VERIFIED": "HIGH",
     "ESCALATED_FOR_HUMAN_REVIEW": "MEDIUM",
-    "SUSPICIOUS": "MEDIUM",
+    "SUSPICIOUS": "MEDIUM"
 }
 
 _client: Groq | None = None
